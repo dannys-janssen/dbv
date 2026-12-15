@@ -20,6 +20,7 @@ sqlx = { version = "0.9", default-features = false, features = [
     "runtime-tokio",
     "tls-rustls-aws-lc-rs",
     "mysql",
+    "mysql-rsa",
     "chrono",
     "json",
 ] }
