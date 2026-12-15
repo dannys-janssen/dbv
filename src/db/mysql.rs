@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value, json};
 use sqlx::mysql::{MySqlConnectOptions, MySqlPoolOptions, MySqlRow, MySqlSslMode};
-use sqlx::{Column, Row, TypeInfo};
+use sqlx::{AssertSqlSafe, Column, Row, TypeInfo};
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -579,7 +579,7 @@ impl MySqlClient {
         let select_list = build_select_list(params.projection, &columns)?;
 
         let count_sql = format!("SELECT COUNT(*) FROM {qualified}{where_sql}");
-        let mut count_query = sqlx::query(&count_sql);
+        let mut count_query = sqlx::query(AssertSqlSafe(count_sql));
         for f in &filters {
             if !f.value.is_null() {
                 count_query = bind_value(count_query, &f.value);
@@ -591,7 +591,7 @@ impl MySqlClient {
         let offset = params.offset.max(0);
         let rows_sql =
             format!("SELECT {select_list} FROM {qualified}{where_sql}{order_sql} LIMIT ? OFFSET ?");
-        let mut rows_query = sqlx::query(&rows_sql);
+        let mut rows_query = sqlx::query(AssertSqlSafe(rows_sql));
         for f in &filters {
             if !f.value.is_null() {
                 rows_query = bind_value(rows_query, &f.value);
@@ -636,7 +636,7 @@ impl MySqlClient {
             quote_ident(table)?,
             quote_ident(key)?
         );
-        let row = sqlx::query(&sql)
+        let row = sqlx::query(AssertSqlSafe(sql))
             .bind(id)
             .fetch_optional(&self.pool)
             .await?
@@ -664,11 +664,11 @@ impl MySqlClient {
             )));
         }
 
-        let total: i64 = sqlx::query(&format!(
+        let total: i64 = sqlx::query(AssertSqlSafe(format!(
             "SELECT COUNT(*) FROM {}.{}",
             quote_ident(db)?,
             quote_ident(table)?
-        ))
+        )))
         .fetch_one(&self.pool)
         .await?
         .try_get(0)?;
@@ -786,11 +786,11 @@ impl MySqlClient {
 
         // information_schema.table_rows is only an estimate for InnoDB, so take
         // the exact count for a figure users can trust.
-        let count: i64 = sqlx::query(&format!(
+        let count: i64 = sqlx::query(AssertSqlSafe(format!(
             "SELECT COUNT(*) FROM {}.{}",
             quote_ident(db)?,
             quote_ident(table)?
-        ))
+        )))
         .fetch_one(&self.pool)
         .await?
         .try_get(0)?;
@@ -814,10 +814,12 @@ impl MySqlClient {
         let mut conn = self.pool.acquire().await?;
         if !db.is_empty() {
             let use_sql = format!("USE {}", quote_ident(db)?);
-            sqlx::query(&use_sql).execute(&mut *conn).await?;
+            sqlx::query(AssertSqlSafe(use_sql))
+                .execute(&mut *conn)
+                .await?;
         }
 
-        let rows = sqlx::query(sql)
+        let rows = sqlx::query(AssertSqlSafe(sql))
             .fetch_all(&mut *conn)
             .await
             .map_err(|e| AppError::BadRequest(e.to_string()))?;
@@ -1100,6 +1102,17 @@ mod tests {
             value: json!("Alice"),
         }];
         assert_eq!(where_clause(&filters).unwrap(), " WHERE `name` = ?");
+    }
+
+    #[test]
+    fn where_clause_does_not_interpolate_filter_values() {
+        let filters = parse_filter(
+            Some(&json!({ "name": "' OR 1=1 --" })),
+            &["name".to_string()],
+        )
+        .unwrap();
+        assert_eq!(where_clause(&filters).unwrap(), " WHERE `name` = ?");
+        assert_eq!(filters[0].value, json!("' OR 1=1 --"));
     }
 
     #[test]
