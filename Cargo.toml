@@ -25,7 +25,7 @@ sqlx = { version = "0.9", default-features = false, features = [
     "json",
 ] }
 
-jsonwebtoken = { version = "11", features = ["rust_crypto"] }
+jsonwebtoken = { version = "12", features = ["rust_crypto"] }
 reqwest = { version = "0.13", features = ["json", "rustls", "form"], default-features = false }
 
 tracing = "0.1"
